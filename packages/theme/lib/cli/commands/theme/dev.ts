@@ -1,9 +1,10 @@
+import type { LISTING_FILE_TYPES } from '@/constants';
 import type { FileDescriptor, Metadata, Store } from '@/types';
 import type { Worker } from '@youcan/cli-kit';
 import { execute } from '@/cli/services/dev/execute';
 import { settings } from '@/cli/services/dev/listing';
 import ThemeWorker from '@/cli/services/dev/worker';
-import { LISTING_FILE_TYPES, THEME_FILE_TYPES, THEME_FOLDER_ALIASES } from '@/constants';
+import { LISTING_GLOB, THEME_FILE_TYPES, THEME_FOLDER_ALIASES } from '@/constants';
 import { ThemeCommand } from '@/util/theme-command';
 import { load } from '@/util/theme-loader';
 import { Flags } from '@oclif/core';
@@ -61,11 +62,7 @@ export default class Dev extends ThemeCommand {
             const folder = alias && !(await Filesystem.exists(Path.resolve(theme.root, type))) ? alias : type;
             const directory = Path.resolve(theme.root, folder);
 
-            const present = await Filesystem.exists(directory)
-              ? type === 'listings'
-                ? await Filesystem.glob(`*/{${LISTING_FILE_TYPES.join(',')}}/*`, { cwd: directory, posix: true })
-                : await Filesystem.readdir(directory)
-              : [];
+            const present = await Filesystem.exists(directory) ? await Filesystem.readdir(directory) : [];
 
             if (type === 'config') {
               const order = ['settings_schema.json', 'settings_data.json'];
@@ -100,10 +97,12 @@ export default class Dev extends ThemeCommand {
           }
 
           if (theme.listing) {
-            for (const file of await Filesystem.glob(`listings/${theme.listing}/{${LISTING_FILE_TYPES.join(',')}}/*`, { cwd: theme.root, nodir: true, posix: true })) {
-              const [, , type, name] = file.split('/') as [string, string, typeof LISTING_FILE_TYPES[number], string];
+            const folder = Path.join('listings', theme.listing);
 
-              await execute(theme, 'save', type, name, null, Path.dirname(file));
+            for (const file of await Filesystem.glob(LISTING_GLOB, { cwd: Path.resolve(theme.root, folder), nodir: true, posix: true })) {
+              const [type, name] = file.split('/') as [typeof LISTING_FILE_TYPES[number], string];
+
+              await execute(theme, 'save', type, name, null, Path.join(folder, type));
             }
           }
         },

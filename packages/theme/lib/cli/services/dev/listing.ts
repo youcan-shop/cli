@@ -15,10 +15,15 @@ export async function overrides(theme: Theme, type: string, name: string): Promi
 
 export async function settings(theme: Theme): Promise<string> {
   const raw = await Filesystem.readFile(Path.resolve(theme.root, 'config', 'settings_data.json'), { encoding: 'utf8' }) as string;
+  const preset = Object.keys(Jsonc.parse(raw)?.presets ?? {}).find(name => handleize(name) === theme.listing);
 
-  if (Jsonc.parse(raw)?.presets?.[theme.listing!] == null) {
+  if (preset == null) {
     throw new Error(`Preset "${theme.listing}" not found in config/settings_data.json`);
   }
 
-  return Jsonc.applyEdits(raw, Jsonc.modify(raw, ['current'], theme.listing, {}));
+  return Jsonc.applyEdits(raw, Jsonc.modify(raw, ['current'], preset, {}));
+}
+
+function handleize(name: string): string {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 }

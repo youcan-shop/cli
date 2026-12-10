@@ -49,11 +49,15 @@ export default class ThemeWorker extends Worker.Abstract {
     const directories = [...THEME_FILE_TYPES, ...Object.keys(THEME_FOLDER_ALIASES)]
       .map(t => Path.resolve(this.theme.root, t));
 
+    if (this.theme.listing) {
+      directories.push(Path.resolve(this.theme.root, 'listings', this.theme.listing));
+    }
+
     const watcher = Filesystem.watch(directories, {
       awaitWriteFinish: { stabilityThreshold: 50 },
       ignoreInitial: true,
       persistent: true,
-      depth: 2,
+      depth: 1,
     });
 
     this.command.controller.signal.addEventListener('abort', () => {
@@ -67,12 +71,29 @@ export default class ThemeWorker extends Worker.Abstract {
 
       const [folder, ...rest] = Path.relative(this.theme.root, path).split(Path.sep);
 
-      if (rest.length !== (folder === 'listings' ? 3 : 1)) {
+      if (folder === 'listings') {
+        const [, type, file] = rest;
+
+        if (rest.length !== 3 || !isListingType(type) || !file.endsWith('.json')) {
+          return;
+        }
+
+        if (event !== 'unlink') {
+          this.enqueue('save', type, file, Path.dirname(Path.relative(this.theme.root, path)));
+        }
+        else {
+          this.enqueue(await Filesystem.exists(Path.resolve(this.theme.root, type, file)) ? 'save' : 'delete', type, file, type);
+        }
+
+        return;
+      }
+
+      if (rest.length !== 1) {
         return;
       }
 
       const filetype = THEME_FOLDER_ALIASES[folder] ?? folder as typeof THEME_FILE_TYPES[number];
-      const filename = rest.join('/');
+      const filename = rest[0];
 
       switch (event) {
         case 'add':
@@ -84,19 +105,6 @@ export default class ThemeWorker extends Worker.Abstract {
           this.enqueue('delete', filetype, filename, folder);
 
           break;
-      }
-
-      const [preset, type, file] = rest;
-
-      if (filetype !== 'listings' || preset !== this.theme.listing || !isListingType(type)) {
-        return;
-      }
-
-      if (event !== 'unlink') {
-        this.enqueue('save', type, file, Path.dirname(Path.relative(this.theme.root, path)));
-      }
-      else {
-        this.enqueue(await Filesystem.exists(Path.resolve(this.theme.root, type, file)) ? 'save' : 'delete', type, file, type);
       }
     });
 
