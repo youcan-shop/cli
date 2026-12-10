@@ -2,6 +2,7 @@ import type { THEME_FILE_TYPES } from '@/constants';
 import type { Theme } from '@/types';
 import type { Worker } from '@youcan/cli-kit';
 import { Env, Form, Http, Path } from '@youcan/cli-kit';
+import { overrides, settings } from './listing';
 
 export async function execute(
   theme: Theme,
@@ -12,6 +13,10 @@ export async function execute(
   folder: string = type,
 ): Promise<void> {
   try {
+    if (folder === type && await overrides(theme, type, name)) {
+      return;
+    }
+
     const path = Path.join(theme.root, folder, name);
 
     const payload: Record<string, Form.FormDataResolvable> = {
@@ -21,7 +26,9 @@ export async function execute(
     };
 
     if (op === 'save') {
-      payload.file_content = await Form.file(path);
+      payload.file_content = theme.listing && type === 'config' && name === 'settings_data.json'
+        ? new Blob([await settings(theme)])
+        : await Form.file(path);
     }
 
     await Http.post(

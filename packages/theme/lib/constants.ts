@@ -11,8 +11,13 @@ export const THEME_FILE_TYPES: Array<keyof Metadata> = [
   'config',
   'templates',
   'blocks',
+  'listings',
 ];
 
 export const THEME_FOLDER_ALIASES: Record<string, typeof THEME_FILE_TYPES[number]> = {
   layout: 'layouts',
 };
+
+export const LISTING_FILE_TYPES = ['templates', 'sections'] as const;
+
+export const THEME_GLOB = `{{${[...THEME_FILE_TYPES.filter(t => t !== 'listings'), ...Object.keys(THEME_FOLDER_ALIASES)].join(',')}}/*,listings/*/{${LISTING_FILE_TYPES.join(',')}}/*}`;
