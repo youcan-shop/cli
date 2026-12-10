@@ -1,11 +1,13 @@
 import type { FileDescriptor, Metadata, Store } from '@/types';
 import type { Worker } from '@youcan/cli-kit';
 import { execute } from '@/cli/services/dev/execute';
+import { settings } from '@/cli/services/dev/listing';
 import ThemeWorker from '@/cli/services/dev/worker';
-import { THEME_FILE_TYPES, THEME_FOLDER_ALIASES } from '@/constants';
+import { LISTING_FILE_TYPES, THEME_FILE_TYPES, THEME_FOLDER_ALIASES } from '@/constants';
 import { ThemeCommand } from '@/util/theme-command';
 import { load } from '@/util/theme-loader';
-import { Crypto, Env, Filesystem, Http, Path, Session, Tasks, UI } from '@youcan/cli-kit';
+import { Flags } from '@oclif/core';
+import { Cli, Crypto, Env, Filesystem, Http, Path, Session, Tasks, UI } from '@youcan/cli-kit';
 
 interface Context {
   cmd: Dev;
@@ -17,8 +19,22 @@ interface Context {
 export default class Dev extends ThemeCommand {
   static description = 'Start a theme development server and preview your changes';
 
+  static flags = {
+    ...Cli.commonFlags,
+    listing: Flags.string({
+      env: 'YC_FLAG_LISTING',
+      description: 'The preset to preview, applies its files from listings/<preset>',
+    }),
+  };
+
   async run() {
-    const theme = await load();
+    const { flags } = await this.parse(Dev);
+    const theme = { ...await load(), listing: flags.listing };
+
+    if (theme.listing) {
+      await settings(theme);
+    }
+
     await Session.authenticate(this);
 
     const context = await Tasks.run<Context>({ cmd: this, workers: [] }, [
@@ -46,7 +62,9 @@ export default class Dev extends ThemeCommand {
             const directory = Path.resolve(theme.root, folder);
 
             const present = await Filesystem.exists(directory)
-              ? await Filesystem.readdir(directory)
+              ? type === 'listings'
+                ? await Filesystem.glob(`*/{${LISTING_FILE_TYPES.join(',')}}/*`, { cwd: directory, posix: true })
+                : await Filesystem.readdir(directory)
               : [];
 
             if (type === 'config') {
@@ -78,6 +96,14 @@ export default class Dev extends ThemeCommand {
               if (hash !== descriptor.hash) {
                 await execute(theme, 'save', type, descriptor.file_name, null, folder);
               }
+            }
+          }
+
+          if (theme.listing) {
+            for (const file of await Filesystem.glob(`listings/${theme.listing}/{${LISTING_FILE_TYPES.join(',')}}/*`, { cwd: theme.root, nodir: true, posix: true })) {
+              const [, , type, name] = file.split('/') as [string, string, typeof LISTING_FILE_TYPES[number], string];
+
+              await execute(theme, 'save', type, name, null, Path.dirname(file));
             }
           }
         },

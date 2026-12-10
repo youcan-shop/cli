@@ -24,11 +24,13 @@ export interface Metadata {
   snippets: FileDescriptor[];
   assets: FileDescriptor[];
   blocks: FileDescriptor[];
+  listings: FileDescriptor[];
 }
 
 export interface Theme {
   root: string;
   theme_id: string;
+  listing?: string;
   metadata?: Metadata;
 }
 

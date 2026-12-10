@@ -5,6 +5,7 @@ import { Filesystem, Path, System, Worker } from '@youcan/cli-kit';
 import debounce from 'debounce';
 import { Server } from 'socket.io';
 import { execute } from './execute';
+import { isListingType } from './listing';
 
 export default class ThemeWorker extends Worker.Abstract {
   private logger: Worker.Logger;
@@ -52,7 +53,7 @@ export default class ThemeWorker extends Worker.Abstract {
       awaitWriteFinish: { stabilityThreshold: 50 },
       ignoreInitial: true,
       persistent: true,
-      depth: 0,
+      depth: 2,
     });
 
     this.command.controller.signal.addEventListener('abort', () => {
@@ -64,9 +65,14 @@ export default class ThemeWorker extends Worker.Abstract {
         return;
       }
 
-      const folder = Path.basename(Path.dirname(path));
+      const [folder, ...rest] = Path.relative(this.theme.root, path).split(Path.sep);
+
+      if (rest.length !== (folder === 'listings' ? 3 : 1)) {
+        return;
+      }
+
       const filetype = THEME_FOLDER_ALIASES[folder] ?? folder as typeof THEME_FILE_TYPES[number];
-      const filename = Path.basename(path);
+      const filename = rest.join('/');
 
       switch (event) {
         case 'add':
@@ -78,6 +84,19 @@ export default class ThemeWorker extends Worker.Abstract {
           this.enqueue('delete', filetype, filename, folder);
 
           break;
+      }
+
+      const [preset, type, file] = rest;
+
+      if (filetype !== 'listings' || preset !== this.theme.listing || !isListingType(type)) {
+        return;
+      }
+
+      if (event !== 'unlink') {
+        this.enqueue('save', type, file, Path.dirname(Path.relative(this.theme.root, path)));
+      }
+      else {
+        this.enqueue(await Filesystem.exists(Path.resolve(this.theme.root, type, file)) ? 'save' : 'delete', type, file, type);
       }
     });
 
