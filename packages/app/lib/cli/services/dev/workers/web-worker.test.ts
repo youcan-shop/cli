@@ -5,6 +5,16 @@ import { System } from '@youcan/cli-kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WebWorker from './web-worker';
 
+const dns = vi.hoisted(() => ({
+  resolveNs: vi.fn(),
+  resolve4: vi.fn(),
+  setServers: vi.fn(),
+}));
+
+vi.mock('node:dns/promises', () => ({
+  Resolver: vi.fn(() => dns),
+}));
+
 vi.mock('@youcan/cli-kit', () => ({
   System: {
     spawn: vi.fn(),
@@ -156,6 +166,33 @@ describe('webWorker', () => {
         'https://myapp.example.com/auth/callback',
       ]);
       expect(mockApp.config.app_url).toBe('http://localhost:3001');
+    });
+
+    it('waits on the tunnel zone nameservers until the tunnel host resolves', async () => {
+      const url = 'https://fresh-tunnel.trycloudflare.com';
+      const tunnel = { tunnel: vi.fn(), getUrl: vi.fn().mockReturnValue(url) };
+      webWorker = new WebWorker(mockCommand, mockApp, mockWeb, tunnel as any);
+
+      dns.resolveNs.mockResolvedValue(['kevin.ns.cloudflare.com']);
+      dns.resolve4.mockImplementation(async (host: string) => {
+        if (host === 'kevin.ns.cloudflare.com') {
+          return ['173.245.58.1'];
+        }
+
+        if (dns.resolve4.mock.calls.filter(([h]) => h === host).length < 3) {
+          throw new Error('ENOTFOUND');
+        }
+
+        return ['104.16.0.1'];
+      });
+
+      await webWorker.boot();
+
+      expect(dns.resolveNs).toHaveBeenCalledWith('trycloudflare.com');
+      expect(dns.setServers).toHaveBeenCalledWith(['173.245.58.1']);
+      expect(dns.resolve4.mock.calls.filter(([h]) => h === 'fresh-tunnel.trycloudflare.com')).toHaveLength(3);
+      expect(System.sleep).toHaveBeenCalledTimes(2);
+      expect(mockApp.config.app_url).toBe(url);
     });
 
     it('defaults to the callback path when no redirect urls exist', async () => {
