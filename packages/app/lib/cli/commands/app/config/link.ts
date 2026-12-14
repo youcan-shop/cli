@@ -44,6 +44,7 @@ export default class ConfigLink extends AppCommand {
         scopes: remote.scopes,
         client_id: remote.client_id,
       },
+      ...(base.id === remote.id && base.extension_ids && { extension_ids: base.extension_ids }),
     });
 
     this.log();
