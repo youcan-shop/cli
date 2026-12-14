@@ -1,4 +1,5 @@
 import type { App, Web } from '@/types';
+import { Resolver } from 'node:dns/promises';
 import process from 'node:process';
 import { type Cli, type Services, System, Worker } from '@youcan/cli-kit';
 import { getAppEnvironmentVariables } from '@/cli/services/environment-variables';
@@ -39,7 +40,7 @@ export default class WebWorker extends Worker.Abstract {
           this.app.network_config.app_url = url;
           this.logger.write(`tunneled url obtained: \`${url}\``);
 
-          await System.sleep(2);
+          await this.waitForDns(new URL(url).hostname);
           break;
         }
 
@@ -128,6 +129,22 @@ export default class WebWorker extends Worker.Abstract {
     catch {
       await System.killPortProcess(port).catch(() => {});
       this.logger.write(`killed process on port ${port}`);
+    }
+  }
+
+  private async waitForDns(hostname: string): Promise<void> {
+    const resolver = new Resolver({ timeout: 2000, tries: 1 });
+    const zone = hostname.split('.').slice(1).join('.');
+    const nameservers = await resolver.resolveNs(zone).catch(() => []);
+    const servers = (await Promise.all(nameservers.map(ns => resolver.resolve4(ns).catch(() => [])))).flat();
+    servers.length && resolver.setServers(servers);
+
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (await resolver.resolve4(hostname).then(() => true, () => false)) {
+        return;
+      }
+
+      await System.sleep(1);
     }
   }
 }
