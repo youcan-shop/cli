@@ -93,12 +93,13 @@ class Dev extends AppCommand {
     this.app = await load(this.configEnv);
 
     this.hasWebWorker = this.app.webs.length > 0;
-    this.tunnelUrl = flags['tunnel-url'] ? new URL(flags['tunnel-url']) : undefined;
-    this.useTunnel = this.hasWebWorker && !flags['no-tunnel'] && !this.tunnelUrl;
-
-    if (this.tunnelUrl && !this.tunnelUrl.port) {
-      this.output.error('The tunnel url needs the local port it forwards to, as in https://host:port.');
+    const tunnelUrl = flags['tunnel-url'];
+    if (tunnelUrl && !(URL.canParse(tunnelUrl) && new URL(tunnelUrl).port)) {
+      this.output.error('The tunnel url must be https://host:port, with the local port it forwards to.');
     }
+
+    this.tunnelUrl = tunnelUrl ? new URL(tunnelUrl) : undefined;
+    this.useTunnel = this.hasWebWorker && !flags['no-tunnel'] && !this.tunnelUrl;
 
     const tasks = [];
 
