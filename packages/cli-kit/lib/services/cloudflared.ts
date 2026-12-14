@@ -121,7 +121,7 @@ interface SystemType {
 
 class OutputStream extends Writable {
   private tunnelUrl: string | null = null;
-  private tunnelError: string | null = null;
+  private connected = false;
 
   private buffer = '';
 
@@ -129,8 +129,12 @@ class OutputStream extends Writable {
     /failed to build quick tunnel request/,
     /failed to request quick Tunnel/,
     /failed to read quick-tunnel response/,
+    /failed to unmarshal quick Tunnel/,
     /failed to parse quick Tunnel ID/,
+    /failed to provision routing/,
     /Couldn't start tunnel/,
+    /Failed to serve quic connection/,
+    /Failed to create new quic connection/,
   ];
 
   write(chunk: unknown, encoding?: unknown, callback?: unknown) {
@@ -140,9 +144,8 @@ class OutputStream extends Writable {
 
     this.buffer += chunk.toString();
 
-    if (this.tunnelUrl === null) {
-      this.tunnelUrl = this.extractTunnelUrl();
-    }
+    this.tunnelUrl ??= this.extractTunnelUrl();
+    this.connected ||= /Registered tunnel connection/.test(this.buffer);
 
     if (callback && typeof callback === 'function') {
       callback();
@@ -169,6 +172,10 @@ class OutputStream extends Writable {
 
   public getTunnelUrl() {
     return this.tunnelUrl;
+  }
+
+  public isConnected() {
+    return this.connected;
   }
 
   public clearBuffer() {
@@ -206,7 +213,7 @@ export class Cloudflared {
     await this.install();
     const { bin, args } = this.composeTunnelingCommand(port, host);
 
-    this.exec(bin, args, 3, signal);
+    this.exec(bin, args, 5, signal);
   }
 
   private async install() {
@@ -225,11 +232,11 @@ export class Cloudflared {
   private composeTunnelingCommand(port: number, host = 'localhost') {
     return {
       bin: this.bin,
-      args: ['tunnel', `--url=${host}:${port}`, '--no-autoupdate'],
+      args: ['tunnel', `--url=${host}:${port}`, '--no-autoupdate', '--post-quantum'],
     };
   }
 
-  private async exec(bin: string, args: string[], maxRetries = 3, signal?: AbortSignal) {
+  private async exec(bin: string, args: string[], maxRetries = 5, signal?: AbortSignal) {
     if (this.getUrl()) {
       return;
     }
@@ -249,6 +256,7 @@ export class Cloudflared {
       signal,
       errorHandler: async (error: unknown) => {
         console.error(`cloudflared execution error (retries left: ${maxRetries - 1}):`, error);
+        await System.sleep(1);
         await this.exec(bin, args, maxRetries - 1, signal);
       },
     });
@@ -256,6 +264,10 @@ export class Cloudflared {
 
   public getUrl(): string | null {
     return this.output.getTunnelUrl();
+  }
+
+  public isConnected(): boolean {
+    return this.output.isConnected();
   }
 
   public getError(): string | null {

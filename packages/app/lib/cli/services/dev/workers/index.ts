@@ -22,8 +22,14 @@ export async function bootDevSessionWorker(command: Cli.Command, app: App): Prom
   return worker;
 }
 
-export async function bootWebWorker(command: AppCommand, app: App, web: Web, tunnelService?: Services.Cloudflared) {
-  const worker = new WebWorker(command, app, web, tunnelService);
+export async function bootWebWorker(
+  command: AppCommand,
+  app: App,
+  web: Web,
+  tunnelService?: Services.Cloudflared,
+  tunnelUrl?: URL,
+) {
+  const worker = new WebWorker(command, app, web, tunnelService, tunnelUrl);
 
   await worker.boot();
 

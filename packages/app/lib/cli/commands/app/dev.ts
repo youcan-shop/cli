@@ -20,12 +20,17 @@ class Dev extends AppCommand {
       description: 'Skip cloudflared tunnel and use localhost URL directly',
       default: false,
     }),
+    'tunnel-url': Flags.string({
+      description: 'Use a tunnel you already run, in the form https://host:port with the local port it forwards to',
+      exclusive: ['no-tunnel'],
+    }),
   };
 
   private workers: Worker.Interface[] = [];
   private configEnv?: string;
   private hasWebWorker = false;
   private useTunnel = false;
+  private tunnelUrl?: URL;
   private exiting = false;
 
   constructor(argv: string[], config: any) {
@@ -88,13 +93,19 @@ class Dev extends AppCommand {
     this.app = await load(this.configEnv);
 
     this.hasWebWorker = this.app.webs.length > 0;
-    this.useTunnel = this.hasWebWorker && !flags['no-tunnel'];
+    const tunnelUrl = flags['tunnel-url'];
+    if (tunnelUrl && !(URL.canParse(tunnelUrl) && new URL(tunnelUrl).port)) {
+      this.output.error('The tunnel url must be https://host:port, with the local port it forwards to.');
+    }
+
+    this.tunnelUrl = tunnelUrl ? new URL(tunnelUrl) : undefined;
+    this.useTunnel = this.hasWebWorker && !flags['no-tunnel'] && !this.tunnelUrl;
 
     const tasks = [];
 
     if (this.hasWebWorker) {
       tasks.push({
-        title: this.useTunnel ? 'Preparing network options...' : 'Preparing network options (localhost)...',
+        title: this.useTunnel || this.tunnelUrl ? 'Preparing network options...' : 'Preparing network options (localhost)...',
         task: async (ctx: Context) => {
           ctx.workers.push(...await this.bootWebWorkers());
         },
@@ -143,7 +154,7 @@ class Dev extends AppCommand {
   private async bootWebWorkers(): Promise<Worker.Interface[]> {
     return Promise.all(
       this.app.webs.map(web =>
-        bootWebWorker(this, this.app, web, this.useTunnel ? new Services.Cloudflared() : undefined),
+        bootWebWorker(this, this.app, web, this.useTunnel ? new Services.Cloudflared() : undefined, this.tunnelUrl),
       ),
     );
   }
