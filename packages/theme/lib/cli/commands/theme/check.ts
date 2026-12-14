@@ -1,5 +1,5 @@
 import { Env, Filesystem, Form, Http, Path, Session } from '@youcan/cli-kit';
-import { THEME_FILE_TYPES, THEME_FOLDER_ALIASES } from '@/constants';
+import { THEME_GLOB } from '@/constants';
 import { ThemeCommand } from '@/util/theme-command';
 
 interface ThemeFileError {
@@ -17,7 +17,7 @@ export default class Check extends ThemeCommand {
     await Session.authenticate(this);
 
     const root = Path.cwd();
-    const path = await Filesystem.archived(root, `${Path.basename(root)}-check`, `{${[...THEME_FILE_TYPES, ...Object.keys(THEME_FOLDER_ALIASES)].join(',')}}/*`);
+    const path = await Filesystem.archived(root, `${Path.basename(root)}-check`, THEME_GLOB);
 
     try {
       const { errors } = await Http.post<{ errors: ThemeFileError[] }>(`${Env.apiHostname()}/themes/check`, {

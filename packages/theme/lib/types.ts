@@ -29,6 +29,7 @@ export interface Metadata {
 export interface Theme {
   root: string;
   theme_id: string;
+  listing?: string;
   metadata?: Metadata;
 }
 
