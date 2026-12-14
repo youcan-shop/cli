@@ -1,3 +1,4 @@
+import type { Writable } from 'node:stream';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Filesystem, System } from '..';
 import { Cloudflared } from './cloudflared';
@@ -5,6 +6,7 @@ import { Cloudflared } from './cloudflared';
 vi.mock('..', () => ({
   System: {
     exec: vi.fn(),
+    sleep: vi.fn(),
   },
   Filesystem: {
     isExecutable: vi.fn(),
@@ -72,7 +74,7 @@ describe('cloudflared', () => {
 
       expect(System.exec).toHaveBeenCalledWith(
         expect.any(String),
-        ['tunnel', '--url=localhost:3001', '--no-autoupdate'],
+        ['tunnel', '--url=localhost:3001', '--no-autoupdate', '--post-quantum'],
         expect.any(Object),
       );
     });
@@ -98,7 +100,7 @@ describe('cloudflared', () => {
 
       expect(System.exec).toHaveBeenCalledWith(
         expect.any(String),
-        ['tunnel', '--url=localhost:3000', '--no-autoupdate'],
+        ['tunnel', '--url=localhost:3000', '--no-autoupdate', '--post-quantum'],
         expect.any(Object),
       );
     });
@@ -132,6 +134,21 @@ describe('cloudflared', () => {
       );
       expect(System.exec).toHaveBeenNthCalledWith(2, expect.any(String), expect.any(Array), expect.objectContaining({ signal: mockAbortController.signal }),
       );
+    });
+
+    it('should report a connection only after cloudflared registers one', async () => {
+      vi.mocked(System.exec).mockImplementation(async (bin, args, options) => {
+        (options?.stderr as Writable).write('INF +----+\nINF |  https://fresh-tunnel.trycloudflare.com  |\n');
+      });
+
+      await cloudflared.tunnel(3000);
+
+      expect(cloudflared.getUrl()).toBe('https://fresh-tunnel.trycloudflare.com');
+      expect(cloudflared.isConnected()).toBe(false);
+
+      (vi.mocked(System.exec).mock.calls[0][2]?.stderr as Writable).write('INF Registered tunnel connection connIndex=0\n');
+
+      expect(cloudflared.isConnected()).toBe(true);
     });
 
     it('should handle errors without crashing', async () => {

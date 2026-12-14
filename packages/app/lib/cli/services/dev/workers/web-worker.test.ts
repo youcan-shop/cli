@@ -5,16 +5,6 @@ import { System } from '@youcan/cli-kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WebWorker from './web-worker';
 
-const dns = vi.hoisted(() => ({
-  resolveNs: vi.fn(),
-  resolve4: vi.fn(),
-  setServers: vi.fn(),
-}));
-
-vi.mock('node:dns/promises', () => ({
-  Resolver: vi.fn(() => dns),
-}));
-
 vi.mock('@youcan/cli-kit', () => ({
   System: {
     spawn: vi.fn(),
@@ -168,31 +158,45 @@ describe('webWorker', () => {
       expect(mockApp.config.app_url).toBe('http://localhost:3001');
     });
 
-    it('waits on the tunnel zone nameservers until the tunnel host resolves', async () => {
+    it('uses the tunnel url once the tunnel registers a connection', async () => {
       const url = 'https://fresh-tunnel.trycloudflare.com';
-      const tunnel = { tunnel: vi.fn(), getUrl: vi.fn().mockReturnValue(url) };
+      const tunnel = {
+        tunnel: vi.fn(),
+        getUrl: vi.fn().mockReturnValue(url),
+        getError: vi.fn(),
+        isConnected: vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValue(true),
+      };
       webWorker = new WebWorker(mockCommand, mockApp, mockWeb, tunnel as any);
-
-      dns.resolveNs.mockResolvedValue(['kevin.ns.cloudflare.com']);
-      dns.resolve4.mockImplementation(async (host: string) => {
-        if (host === 'kevin.ns.cloudflare.com') {
-          return ['173.245.58.1'];
-        }
-
-        if (dns.resolve4.mock.calls.filter(([h]) => h === host).length < 3) {
-          throw new Error('ENOTFOUND');
-        }
-
-        return ['104.16.0.1'];
-      });
 
       await webWorker.boot();
 
-      expect(dns.resolveNs).toHaveBeenCalledWith('trycloudflare.com');
-      expect(dns.setServers).toHaveBeenCalledWith(['173.245.58.1']);
-      expect(dns.resolve4.mock.calls.filter(([h]) => h === 'fresh-tunnel.trycloudflare.com')).toHaveLength(3);
       expect(System.sleep).toHaveBeenCalledTimes(2);
       expect(mockApp.config.app_url).toBe(url);
+    });
+
+    it('falls back to localhost when the tunnel never registers', async () => {
+      const tunnel = {
+        tunnel: vi.fn(),
+        getUrl: vi.fn().mockReturnValue('https://dead-tunnel.trycloudflare.com'),
+        getError: vi.fn().mockReturnValue('failed to provision routing'),
+        isConnected: vi.fn().mockReturnValue(false),
+      };
+      webWorker = new WebWorker(mockCommand, mockApp, mockWeb, tunnel as any);
+
+      await webWorker.boot();
+
+      expect(System.sleep).toHaveBeenCalledTimes(80);
+      expect(mockApp.config.app_url).toBe('http://localhost:3001');
+    });
+
+    it('serves on the port of a custom tunnel url', async () => {
+      webWorker = new WebWorker(mockCommand, mockApp, mockWeb, undefined, new URL('https://dev.example.com:4321'));
+
+      await webWorker.boot();
+
+      expect(System.getPortOrNextOrRandom).not.toHaveBeenCalled();
+      expect(mockApp.network_config?.app_port).toBe(4321);
+      expect(mockApp.config.app_url).toBe('https://dev.example.com');
     });
 
     it('defaults to the callback path when no redirect urls exist', async () => {

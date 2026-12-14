@@ -1,5 +1,4 @@
 import type { App, Web } from '@/types';
-import { Resolver } from 'node:dns/promises';
 import process from 'node:process';
 import { type Cli, type Services, System, Worker } from '@youcan/cli-kit';
 import { getAppEnvironmentVariables } from '@/cli/services/environment-variables';
@@ -14,6 +13,7 @@ export default class WebWorker extends Worker.Abstract {
     private readonly app: App,
     private readonly web: Web,
     private readonly tunnelService?: Services.Cloudflared,
+    private readonly tunnelUrl?: URL,
   ) {
     super();
 
@@ -21,11 +21,11 @@ export default class WebWorker extends Worker.Abstract {
   }
 
   public async boot(): Promise<void> {
-    const port = await System.getPortOrNextOrRandom(3000);
+    const port = this.tunnelUrl ? Number(this.tunnelUrl.port) : await System.getPortOrNextOrRandom(3000);
 
     this.app.network_config = {
       app_port: port,
-      app_url: `http://localhost:${port}`,
+      app_url: this.tunnelUrl ? `https://${this.tunnelUrl.hostname}` : `http://localhost:${port}`,
     };
 
     if (this.tunnelService) {
@@ -33,23 +33,18 @@ export default class WebWorker extends Worker.Abstract {
 
       this.logger.write('start tunneling the app');
 
-      let attempts = 0;
-      while (attempts <= 28) {
-        const url = this.tunnelService.getUrl();
-        if (url) {
-          this.app.network_config.app_url = url;
-          this.logger.write(`tunneled url obtained: \`${url}\``);
-
-          await this.waitForDns(new URL(url).hostname);
-          break;
-        }
-
-        attempts++;
+      for (let attempt = 0; attempt < 80 && !this.tunnelService.isConnected(); attempt++) {
         await System.sleep(0.5);
       }
 
-      if (!this.tunnelService.getUrl()) {
-        this.logger.write('could not establish a tunnel, using localhost instead');
+      const url = this.tunnelService.getUrl();
+      if (url && this.tunnelService.isConnected()) {
+        this.app.network_config.app_url = url;
+        this.logger.write(`tunneled url obtained: \`${url}\``);
+      }
+      else {
+        const error = this.tunnelService.getError();
+        this.logger.write(`could not establish a tunnel${error ? ` (${error})` : ''}, using localhost instead`);
       }
     }
 
@@ -129,22 +124,6 @@ export default class WebWorker extends Worker.Abstract {
     catch {
       await System.killPortProcess(port).catch(() => {});
       this.logger.write(`killed process on port ${port}`);
-    }
-  }
-
-  private async waitForDns(hostname: string): Promise<void> {
-    const resolver = new Resolver({ timeout: 2000, tries: 1 });
-    const zone = hostname.split('.').slice(1).join('.');
-    const nameservers = await resolver.resolveNs(zone).catch(() => []);
-    const servers = (await Promise.all(nameservers.map(ns => resolver.resolve4(ns).catch(() => [])))).flat();
-    servers.length && resolver.setServers(servers);
-
-    for (let attempt = 0; attempt < 30; attempt++) {
-      if (await resolver.resolve4(hostname).then(() => true, () => false)) {
-        return;
-      }
-
-      await System.sleep(1);
     }
   }
 }
